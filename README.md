@@ -24,3 +24,7 @@ curl -s localhost:8080/orders/<id>
 pip install -r api/requirements-dev.txt -r worker/requirements-dev.txt
 pytest api worker
 ```
+
+## Documentation
+- `docs/architecture.md` : composants, flux et limites
+- `docs/ci.md` : pipeline GitHub Actions, jetons, dépannage
