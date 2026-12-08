@@ -53,6 +53,18 @@ jobs:
       - name: Dependency audit (pip-audit)
         run: pip-audit -r api/requirements.txt -r worker/requirements.txt
 
+  # Scan IaC des Dockerfiles (Checkov). Mode AUDIT : rapporte sans bloquer, le temps de trier les résultats.
+  iac:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Checkov on the Dockerfiles
+        uses: bridgecrewio/checkov-action@v12.1347.0
+        with:
+          directory: .
+          framework: dockerfile
+          soft_fail: true
+
   publish:
     needs: [test, security]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
