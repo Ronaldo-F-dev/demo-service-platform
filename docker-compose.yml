@@ -1,0 +1,17 @@
+# Point de départ local : les trois composants. Le déploiement réel est décrit dans vps-platform-gitops.
+services:
+  redis:
+    image: redis:7.4-alpine
+  api:
+    build: ./api
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      APP_VERSION: local
+    ports:
+      - "8080:8080"
+    depends_on: [redis]
+  worker:
+    build: ./worker
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    depends_on: [redis]
