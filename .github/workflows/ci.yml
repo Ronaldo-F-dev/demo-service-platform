@@ -60,6 +60,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write   # identité OIDC éphémère utilisée par Cosign (signature sans clé stockée)
     outputs:
       version: ${{ steps.version.outputs.value }}
       api_digest: ${{ steps.api.outputs.digest }}
@@ -94,6 +95,61 @@ jobs:
           push: true
           tags: ghcr.io/ronaldo-f-dev/demo-worker:${{ steps.version.outputs.value }}
           labels: org.opencontainers.image.revision=${{ github.sha }}
+
+      # --- Contrôles de l'image publiée (Projet 4). Elle n'est promue que si tout passe : propose-release dépend de ce job.
+      - name: Scan the api image (Trivy)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ghcr.io/ronaldo-f-dev/demo-api@${{ steps.api.outputs.digest }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore
+          format: table
+          output: trivy-api.txt
+      - name: Scan the worker image (Trivy)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ghcr.io/ronaldo-f-dev/demo-worker@${{ steps.worker.outputs.digest }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore
+          format: table
+          output: trivy-worker.txt
+      - name: Generate the api SBOM (Syft, SPDX JSON)
+        uses: anchore/sbom-action@v0.24.4
+        with:
+          image: ghcr.io/ronaldo-f-dev/demo-api@${{ steps.api.outputs.digest }}
+          format: spdx-json
+          output-file: sbom-api.spdx.json
+          artifact-name: sbom-api-${{ steps.version.outputs.value }}.spdx.json
+      - name: Generate the worker SBOM (Syft, SPDX JSON)
+        uses: anchore/sbom-action@v0.24.4
+        with:
+          image: ghcr.io/ronaldo-f-dev/demo-worker@${{ steps.worker.outputs.digest }}
+          format: spdx-json
+          output-file: sbom-worker.spdx.json
+          artifact-name: sbom-worker-${{ steps.version.outputs.value }}.spdx.json
+      - name: Keep the scan reports
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-reports-${{ steps.version.outputs.value }}
+          path: trivy-*.txt
+      - uses: sigstore/cosign-installer@v4.1.4
+        with:
+          # Cosign 2.x : format de signature vérifiable par Kyverno (voir ADR-011).
+          cosign-release: v2.6.6
+      # Signature et attestation SBOM sur le DIGEST (jamais sur un tag, qui peut bouger).
+      - name: Sign the images and attach the SBOMs (Cosign keyless)
+        env:
+          API_REF: ghcr.io/ronaldo-f-dev/demo-api@${{ steps.api.outputs.digest }}
+          WORKER_REF: ghcr.io/ronaldo-f-dev/demo-worker@${{ steps.worker.outputs.digest }}
+        run: |
+          cosign sign --yes "$API_REF"
+          cosign sign --yes "$WORKER_REF"
+          cosign attest --yes --type spdxjson --predicate sbom-api.spdx.json "$API_REF"
+          cosign attest --yes --type spdxjson --predicate sbom-worker.spdx.json "$WORKER_REF"
 
   propose-release:
     needs: publish
