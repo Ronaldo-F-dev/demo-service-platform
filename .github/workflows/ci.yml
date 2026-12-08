@@ -1,0 +1,86 @@
+# CI : tests sur chaque pull request et chaque push ; image publiée dans GHCR depuis main seulement.
+# La CI n'a aucun accès au cluster : elle ouvre une pull request sur vps-platform-gitops (ADR-004).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            api/requirements-dev.txt
+            worker/requirements-dev.txt
+      - name: Install test dependencies
+        run: pip install -r api/requirements-dev.txt -r worker/requirements-dev.txt
+      - name: Test the api
+        run: python -m pytest api
+      - name: Test the worker
+        run: python -m pytest worker
+
+  publish:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+      api_digest: ${{ steps.api.outputs.digest }}
+      worker_digest: ${{ steps.worker.outputs.digest }}
+    env:
+      REGISTRY: ghcr.io
+      OWNER: ronaldo-f-dev
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compute the immutable version tag
+        id: version
+        run: echo "value=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push the api image
+        id: api
+        uses: docker/build-push-action@v6
+        with:
+          context: ./api
+          push: true
+          tags: ghcr.io/ronaldo-f-dev/demo-api:${{ steps.version.outputs.value }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+      - name: Build and push the worker image
+        id: worker
+        uses: docker/build-push-action@v6
+        with:
+          context: ./worker
+          push: true
+          tags: ghcr.io/ronaldo-f-dev/demo-worker:${{ steps.version.outputs.value }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+
+  propose-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open the configuration pull request for dev
+        env:
+          # Jeton à portée minimale : contenu et pull requests de vps-platform-gitops uniquement.
+          GH_TOKEN: ${{ secrets.CONFIG_REPO_TOKEN }}
+          VERSION: ${{ needs.publish.outputs.version }}
+          API_DIGEST: ${{ needs.publish.outputs.api_digest }}
+          WORKER_DIGEST: ${{ needs.publish.outputs.worker_digest }}
+        run: .github/scripts/open-config-pr.sh
