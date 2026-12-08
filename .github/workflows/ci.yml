@@ -36,8 +36,25 @@ jobs:
           pip install -r worker/requirements-dev.txt
           python -m pytest worker
 
+  # Contrôles de sécurité du code et des dépendances (Projet 4, matrice : docs/security-controls.md).
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install the scanners
+        run: pip install bandit==1.8.6 pip-audit==2.9.0
+      # Analyse statique du code applicatif (hors tests). Bloquant dès le niveau medium.
+      - name: Static analysis (bandit)
+        run: bandit -r api worker -x api/tests,worker/tests --severity-level medium
+      # Dépendances épinglées contre les bases de vulnérabilités connues. Bloquant.
+      - name: Dependency audit (pip-audit)
+        run: pip-audit -r api/requirements.txt -r worker/requirements.txt
+
   publish:
-    needs: test
+    needs: [test, security]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
