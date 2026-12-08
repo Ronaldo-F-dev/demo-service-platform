@@ -6,6 +6,10 @@ on:
   pull_request:
   push:
     branches: [main]
+    # La documentation seule ne produit ni image ni pull request de promotion.
+    paths-ignore:
+      - "**.md"
+      - docs/**
 
 permissions:
   contents: read
@@ -22,12 +26,15 @@ jobs:
           cache-dependency-path: |
             api/requirements-dev.txt
             worker/requirements-dev.txt
-      - name: Install test dependencies
-        run: pip install -r api/requirements-dev.txt -r worker/requirements-dev.txt
+      # Chaque composant installe ses propres dépendances : leurs versions peuvent évoluer séparément (Dependabot).
       - name: Test the api
-        run: python -m pytest api
+        run: |
+          pip install -r api/requirements-dev.txt
+          python -m pytest api
       - name: Test the worker
-        run: python -m pytest worker
+        run: |
+          pip install -r worker/requirements-dev.txt
+          python -m pytest worker
 
   publish:
     needs: test
