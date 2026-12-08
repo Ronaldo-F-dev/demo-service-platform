@@ -1,0 +1,4 @@
+# Exceptions Trivy : une ligne par CVE, TOUJOURS précédée de son motif, de son propriétaire et de sa date
+# d'expiration (voir docs/security-controls.md, section « Exceptions »). Fichier vide = aucune exception.
+# Exemple (ne pas décommenter sans analyse) :
+# CVE-0000-00000  # motif : non exploitable (code non appelé) ; propriétaire : ronaldo ; expire : 2027-01-31
